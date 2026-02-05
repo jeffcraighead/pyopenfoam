@@ -124,3 +124,13 @@ dmypy.json
 .pyre/
 
 .idea/
+
+# OpenFOAM cases and results
+cases/
+sweep_results/
+optimization/
+*.foam
+VTK/
+
+# Uploaded files
+uploads/

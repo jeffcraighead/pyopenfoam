@@ -1,0 +1,39 @@
+{
+    "simulation_type": "external_aerodynamics",
+    "boundaries": [
+        {
+            "patch_name": "inlet",
+            "boundary_type": "inlet_velocity",
+            "velocity": [10, 0, 0]
+        },
+        {
+            "patch_name": "outlet",
+            "boundary_type": "outlet_pressure",
+            "pressure": 0
+        }
+    ],
+    "parameters": [
+        {
+            "name": "inlet_velocity",
+            "min": 5,
+            "max": 50,
+            "description": "Inlet velocity magnitude (m/s)"
+        },
+        {
+            "name": "kinematic_viscosity",
+            "min": 1e-6,
+            "max": 1e-4,
+            "log_scale": true,
+            "description": "Kinematic viscosity (m²/s)"
+        },
+        {
+            "name": "mesh_refinement",
+            "min": 2,
+            "max": 5,
+            "step": 1,
+            "description": "Mesh refinement level"
+        }
+    ],
+    "objective": "cd_mean",
+    "minimize": true
+}

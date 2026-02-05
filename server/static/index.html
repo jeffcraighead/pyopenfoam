@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PyOpenFOAM - CFD Simulation Platform</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <header>
+        <div class="header-content">
+            <h1>PyOpenFOAM</h1>
+            <span class="subtitle">GPU-Accelerated CFD Simulation Platform</span>
+            <div id="status-indicator" class="status-dot status-checking" title="Checking system..."></div>
+        </div>
+    </header>
+
+    <nav>
+        <button class="nav-btn active" data-panel="upload">1. Upload Model</button>
+        <button class="nav-btn" data-panel="configure">2. Configure</button>
+        <button class="nav-btn" data-panel="simulate">3. Simulate</button>
+        <button class="nav-btn" data-panel="results">4. Results</button>
+    </nav>
+
+    <main>
+        <!-- Panel 1: Upload & View STL -->
+        <section id="panel-upload" class="panel active">
+            <div class="panel-split">
+                <div class="panel-left">
+                    <h2>Upload STL Model</h2>
+                    <div id="drop-zone" class="drop-zone">
+                        <p>Drag & drop an .stl file here<br>or click to browse</p>
+                        <input type="file" id="stl-file-input" accept=".stl" hidden>
+                    </div>
+                    <div id="model-info" class="info-panel" style="display:none">
+                        <h3>Model Analysis</h3>
+                        <div id="model-analysis"></div>
+                        <h3>Detected Regions</h3>
+                        <div id="model-regions"></div>
+                        <h3>Suggested Openings (Inlets/Outlets)</h3>
+                        <div id="model-openings"></div>
+                    </div>
+                </div>
+                <div class="panel-right">
+                    <div id="viewer-3d" class="viewer-container">
+                        <p class="placeholder-text">Upload a model to view it here</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Panel 2: Configure Simulation -->
+        <section id="panel-configure" class="panel">
+            <div class="panel-split">
+                <div class="panel-left">
+                    <h2>Simulation Configuration</h2>
+
+                    <div class="config-section">
+                        <h3>Simulation Type</h3>
+                        <select id="sim-type">
+                            <option value="external_aerodynamics">External Aerodynamics</option>
+                            <option value="internal_flow">Internal Flow</option>
+                            <option value="heat_transfer">Heat Transfer</option>
+                            <option value="multiphase">Multiphase</option>
+                            <option value="compressible">Compressible Flow</option>
+                        </select>
+                    </div>
+
+                    <div class="config-section">
+                        <h3>Boundary Conditions</h3>
+                        <div id="boundary-list"></div>
+                        <button id="add-boundary-btn" class="btn btn-secondary">+ Add Boundary</button>
+                    </div>
+
+                    <div class="config-section">
+                        <h3>Solver Settings</h3>
+                        <div class="form-grid">
+                            <label>Turbulence Model
+                                <select id="turb-model">
+                                    <option value="kOmegaSST">k-omega SST</option>
+                                    <option value="kEpsilon">k-epsilon</option>
+                                    <option value="SpalartAllmaras">Spalart-Allmaras</option>
+                                    <option value="realizableKE">Realizable k-epsilon</option>
+                                    <option value="laminar">Laminar</option>
+                                </select>
+                            </label>
+                            <label>Kinematic Viscosity (m²/s)
+                                <input type="number" id="viscosity" value="1.5e-5" step="any">
+                            </label>
+                            <label>Density (kg/m³)
+                                <input type="number" id="density" value="1.225" step="any">
+                            </label>
+                            <label>End Time / Iterations
+                                <input type="number" id="end-time" value="1000" step="1">
+                            </label>
+                            <label>Write Interval
+                                <input type="number" id="write-interval" value="100" step="1">
+                            </label>
+                            <label>Processors (parallel)
+                                <input type="number" id="n-procs" value="1" min="1" step="1">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="config-section">
+                        <h3>Mesh Settings</h3>
+                        <div class="form-grid">
+                            <label>Surface Refinement Min
+                                <input type="number" id="refine-min" value="2" min="0" max="8" step="1">
+                            </label>
+                            <label>Surface Refinement Max
+                                <input type="number" id="refine-max" value="3" min="0" max="8" step="1">
+                            </label>
+                            <label>Boundary Layers
+                                <input type="number" id="n-layers" value="3" min="0" max="10" step="1">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="config-section">
+                        <h3>GPU Acceleration</h3>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="gpu-enabled"> Enable GPU Acceleration
+                        </label>
+                        <select id="gpu-backend" disabled>
+                            <option value="amgx">NVIDIA AmgX</option>
+                            <option value="petsc_cuda">PETSc (CUDA)</option>
+                            <option value="petsc_hip">PETSc (HIP/AMD)</option>
+                            <option value="ginkgo">Ginkgo</option>
+                        </select>
+                    </div>
+
+                    <button id="create-case-btn" class="btn btn-primary">Create Case</button>
+                    <div id="case-status"></div>
+                </div>
+                <div class="panel-right">
+                    <div id="config-viewer" class="viewer-container">
+                        <p class="placeholder-text">Configure boundaries on the 3D model</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Panel 3: Run Simulation -->
+        <section id="panel-simulate" class="panel">
+            <div class="panel-content">
+                <h2>Simulation Control</h2>
+                <div id="sim-controls">
+                    <button id="run-sim-btn" class="btn btn-primary btn-large" disabled>Run Simulation</button>
+                    <button id="cancel-sim-btn" class="btn btn-danger" style="display:none">Cancel</button>
+                </div>
+
+                <div id="sim-progress" style="display:none">
+                    <div class="progress-bar">
+                        <div id="progress-fill" class="progress-fill" style="width:0%"></div>
+                    </div>
+                    <div id="progress-text" class="progress-text">Starting...</div>
+                    <div id="progress-stats" class="stats-grid"></div>
+                </div>
+
+                <div id="residual-chart" class="chart-container" style="display:none">
+                    <h3>Residual Convergence</h3>
+                    <canvas id="residual-canvas" width="800" height="400"></canvas>
+                </div>
+
+                <div id="sim-log-container" style="display:none">
+                    <h3>Simulation Log</h3>
+                    <pre id="sim-log" class="log-output"></pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- Panel 4: Results & Visualization -->
+        <section id="panel-results" class="panel">
+            <div class="panel-split">
+                <div class="panel-left">
+                    <h2>Results</h2>
+                    <div id="results-summary" class="info-panel"></div>
+
+                    <div class="config-section">
+                        <h3>Field Visualization</h3>
+                        <select id="result-field">
+                            <option value="p">Pressure</option>
+                            <option value="U">Velocity</option>
+                            <option value="k">Turbulent Kinetic Energy</option>
+                            <option value="omega">Specific Dissipation Rate</option>
+                        </select>
+                        <select id="result-plane">
+                            <option value="z">XY Plane (Z normal)</option>
+                            <option value="y">XZ Plane (Y normal)</option>
+                            <option value="x">YZ Plane (X normal)</option>
+                        </select>
+                        <button id="view-field-btn" class="btn btn-secondary">Generate Plot</button>
+                    </div>
+
+                    <div class="config-section">
+                        <h3>Export</h3>
+                        <button id="export-zip-btn" class="btn btn-secondary">Download Results (ZIP)</button>
+                        <button id="export-vtk-btn" class="btn btn-secondary">Download VTK Files</button>
+                        <button id="export-residuals-btn" class="btn btn-secondary">Download Residual Plot</button>
+                    </div>
+
+                    <div id="force-data" style="display:none">
+                        <h3>Force Coefficients</h3>
+                        <canvas id="force-canvas" width="800" height="300"></canvas>
+                    </div>
+                </div>
+                <div class="panel-right">
+                    <div id="results-viewer" class="viewer-container">
+                        <p class="placeholder-text">Run a simulation to view results</p>
+                    </div>
+                    <div id="field-plot-container" style="display:none">
+                        <img id="field-plot-img" src="" alt="Field plot" style="max-width:100%">
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Boundary Condition Modal -->
+    <div id="boundary-modal" class="modal" style="display:none">
+        <div class="modal-content">
+            <h3>Add Boundary Condition</h3>
+            <div class="form-grid">
+                <label>Patch Name
+                    <input type="text" id="bc-patch-name" placeholder="e.g. inlet">
+                </label>
+                <label>Type
+                    <select id="bc-type">
+                        <option value="inlet_velocity">Velocity Inlet</option>
+                        <option value="inlet_pressure">Pressure Inlet</option>
+                        <option value="inlet_mass_flow">Mass Flow Inlet</option>
+                        <option value="outlet_pressure">Pressure Outlet</option>
+                        <option value="outlet_zero_gradient">Zero Gradient Outlet</option>
+                        <option value="wall_no_slip">No-Slip Wall</option>
+                        <option value="wall_slip">Slip Wall</option>
+                        <option value="symmetry">Symmetry</option>
+                        <option value="freestream">Freestream</option>
+                    </select>
+                </label>
+                <label>Velocity X (m/s)
+                    <input type="number" id="bc-vx" value="0" step="any">
+                </label>
+                <label>Velocity Y (m/s)
+                    <input type="number" id="bc-vy" value="0" step="any">
+                </label>
+                <label>Velocity Z (m/s)
+                    <input type="number" id="bc-vz" value="0" step="any">
+                </label>
+                <label>Pressure (Pa)
+                    <input type="number" id="bc-pressure" value="0" step="any">
+                </label>
+            </div>
+            <div class="modal-actions">
+                <button id="bc-save-btn" class="btn btn-primary">Add</button>
+                <button id="bc-cancel-btn" class="btn btn-secondary">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
