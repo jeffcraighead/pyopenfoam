@@ -1,13 +1,13 @@
 # PyOpenFOAM
 
-GPU-accelerated OpenFOAM simulation tools with 3D visualization and automated design optimization.
+Cross-platform OpenFOAM simulation tools with GPU acceleration, 3D visualization, and automated design optimization. Supports Linux, WSL, and macOS (including Apple Silicon).
 
 ## Features
 
 - **STL Model Import** - Upload 3D models, auto-detect boundaries and openings, repair geometry
 - **Visual Configuration** - Three.js-based 3D viewer for specifying boundaries, inlets/outlets, and simulation parameters
 - **Case Generation** - Automatically generates valid OpenFOAM case directories (blockMesh, snappyHexMesh, solver configs)
-- **GPU Acceleration** - Support for NVIDIA AmgX, PETSc (CUDA/HIP), and Ginkgo GPU backends
+- **GPU/CPU Acceleration** - NVIDIA AmgX, PETSc (CUDA/HIP), Ginkgo on Linux; Apple Accelerate on macOS
 - **Simulation Execution** - Run and monitor simulations with real-time residual tracking
 - **Post-Processing** - Extract metrics, generate plots, export VTK for ParaView
 - **Design Optimization** - Automated parameter sweeps with grid, random, Latin Hypercube, and Bayesian methods
@@ -130,21 +130,57 @@ optimizer.generate_report()
 | Multiphase | interFoam | Free surface, liquid-gas |
 | Compressible | rhoSimpleFoam | High-speed flow, shock waves |
 
-## GPU Acceleration
+## Acceleration
 
-GPU acceleration targets the pressure equation solve, which typically dominates runtime (60-70% of wall time). Supported backends:
+Acceleration targets the pressure equation solve, which typically dominates runtime (60-70% of wall time).
+
+### Linux/WSL - GPU Backends
 
 | Backend | GPU | Library |
 |---------|-----|---------|
-| AmgX | NVIDIA | libamgx4Foam.so |
-| PETSc (CUDA) | NVIDIA | libpetsc4Foam.so |
-| PETSc (HIP) | AMD | libpetsc4Foam.so |
-| Ginkgo | NVIDIA/AMD/Intel | libOGL.so |
+| AmgX | NVIDIA | libamgx4Foam |
+| PETSc (CUDA) | NVIDIA | libpetsc4Foam |
+| PETSc (HIP) | AMD | libpetsc4Foam |
+| Ginkgo | NVIDIA/AMD/Intel | libOGL |
 
 Expected speedups: 2-7x depending on mesh size and solver configuration.
 
+### macOS - Apple Accelerate
+
+On macOS (including Apple Silicon), PyOpenFOAM uses the Apple Accelerate framework (vecLib) which provides CPU-optimized BLAS, LAPACK, and sparse solver routines. This is automatically detected and configured.
+
+- Uses performance cores only on Apple Silicon (P-cores, not E-cores)
+- Sets `VECLIB_MAXIMUM_THREADS` and `OMP_NUM_THREADS` for optimal throughput
+- No additional library installation required
+
 ```bash
-# Check GPU availability
+# Check acceleration availability
+pyopenfoam gpu-check
+```
+
+## Platform Support
+
+| Platform | OpenFOAM Install | Acceleration |
+|----------|-----------------|--------------|
+| Ubuntu/Debian | apt (openfoam12) | NVIDIA AmgX, PETSc, Ginkgo |
+| WSL | apt (openfoam12) | NVIDIA AmgX, PETSc, Ginkgo |
+| macOS (Homebrew) | `brew install gerlero/openfoam/openfoam` | Apple Accelerate |
+| macOS (source) | ~/OpenFOAM/OpenFOAM-* | Apple Accelerate |
+| Docker | Included | GPU passthrough (Linux) |
+
+### macOS Installation
+
+```bash
+# Install OpenFOAM via Homebrew
+brew install --no-quarantine gerlero/openfoam/openfoam
+
+# Or a specific version
+brew install --no-quarantine gerlero/openfoam/openfoam@2506
+
+# Install PyOpenFOAM
+pip install -e .
+
+# Verify
 pyopenfoam gpu-check
 ```
 
@@ -158,7 +194,8 @@ pyopenfoam/
 │   ├── mesh.py              # Mesh generation (blockMesh, snappyHexMesh)
 │   ├── boundaries.py        # Boundary condition definitions
 │   ├── solvers.py           # Solver configuration and presets
-│   ├── gpu.py               # GPU acceleration (AmgX, PETSc, Ginkgo)
+│   ├── gpu.py               # Acceleration (AmgX, PETSc, Ginkgo, Accelerate)
+│   ├── platform.py          # Cross-platform detection (OS, arch, OpenFOAM install)
 │   ├── runner.py            # Simulation execution and monitoring
 │   ├── postprocess.py       # Results processing and visualization
 │   └── optimization.py      # Parameter sweeps and design optimization
@@ -176,7 +213,8 @@ pyopenfoam/
 │   ├── basic_simulation.py
 │   ├── parameter_sweep.py
 │   └── sweep_config.json
-├── Dockerfile
+├── Dockerfile              # Linux x86_64 container
+├── Dockerfile.macos        # ARM64 container (for macOS Docker Desktop)
 ├── setup.py
 └── requirements.txt
 ```
@@ -198,13 +236,19 @@ The web server exposes a full REST API at `http://localhost:8000/docs`:
 
 - Python 3.10+
 - OpenFOAM 10+ (12 recommended)
-- For GPU: NVIDIA GPU with CUDA drivers and amgx4Foam/petsc4Foam compiled
+- **Linux GPU**: NVIDIA GPU with CUDA drivers and amgx4Foam/petsc4Foam compiled
+- **macOS**: Homebrew OpenFOAM (`gerlero/openfoam/openfoam`)
 
 ## Docker
 
 ```bash
+# Linux x86_64
 docker build -t pyopenfoam .
 docker run -p 8000:8000 pyopenfoam
+
+# ARM64 (Apple Silicon via Docker Desktop)
+docker build --platform linux/arm64 -f Dockerfile.macos -t pyopenfoam-arm .
+docker run -p 8000:8000 pyopenfoam-arm
 ```
 
 ## OpenFOAM Case Structure

@@ -58,6 +58,7 @@ class SimulationRunner:
 
     Handles the full workflow: mesh generation -> solver execution -> monitoring.
     Supports both synchronous and async execution.
+    Works on Linux, WSL, and macOS (via Homebrew OpenFOAM).
     """
 
     def __init__(
@@ -68,6 +69,7 @@ class SimulationRunner:
         progress_callback: Optional[Callable[[SimulationProgress], None]] = None,
     ):
         self.case_dir = Path(case_dir)
+        self._shell = self._detect_shell()
         self.openfoam_env = openfoam_env or self._detect_openfoam_env()
         self.log_callback = log_callback
         self.progress_callback = progress_callback
@@ -77,34 +79,26 @@ class SimulationRunner:
         self._progress = SimulationProgress(status=SimulationStatus.PENDING)
         self._start_time: Optional[float] = None
         self._log_file: Optional[Path] = None
+        self._mpi_cmd = self._detect_mpi_command()
+
+    @staticmethod
+    def _detect_shell() -> str:
+        """Detect the appropriate shell for running commands."""
+        from pyopenfoam.platform import get_platform_info
+        return get_platform_info().shell
+
+    @staticmethod
+    def _detect_mpi_command() -> str:
+        """Detect available MPI launcher command."""
+        for cmd in ("mpirun", "mpiexec"):
+            if shutil.which(cmd):
+                return cmd
+        return "mpirun"  # fallback
 
     def _detect_openfoam_env(self) -> str:
         """Detect OpenFOAM installation and return the env source command."""
-        candidates = [
-            "/opt/openfoam12/etc/bashrc",
-            "/opt/openfoam11/etc/bashrc",
-            "/opt/openfoam10/etc/bashrc",
-            "/opt/openfoam/etc/bashrc",
-            "/usr/lib/openfoam/openfoam/etc/bashrc",
-            str(Path.home() / "OpenFOAM/OpenFOAM-12/etc/bashrc"),
-            str(Path.home() / "OpenFOAM/OpenFOAM-v2312/etc/bashrc"),
-            str(Path.home() / "OpenFOAM/OpenFOAM-v2406/etc/bashrc"),
-        ]
-        for candidate in candidates:
-            if Path(candidate).exists():
-                return f"source {candidate}"
-
-        # Try to find via which
-        if shutil.which("simpleFoam"):
-            return ""  # OpenFOAM already in PATH
-
-        return "source /opt/openfoam12/etc/bashrc"  # Fallback
-
-    def _build_command(self, foam_cmd: str, *args: str) -> str:
-        """Build a shell command with OpenFOAM environment."""
-        env_prefix = f"{self.openfoam_env} && " if self.openfoam_env else ""
-        cmd_args = " ".join(args)
-        return f"bash -c '{env_prefix}{foam_cmd} {cmd_args}'"
+        from pyopenfoam.platform import get_platform_info
+        return get_platform_info().openfoam_env_cmd
 
     def _run_command(self, foam_cmd: str, *args: str, label: str = "") -> subprocess.CompletedProcess:
         """Run an OpenFOAM command synchronously."""
@@ -115,7 +109,7 @@ class SimulationRunner:
         self._log(f"[{label or foam_cmd}] Running: {foam_cmd} {cmd_args}")
 
         result = subprocess.run(
-            ["bash", "-c", full_cmd],
+            [self._shell, "-c", full_cmd],
             cwd=str(self.case_dir),
             capture_output=True,
             text=True,
@@ -228,7 +222,7 @@ class SimulationRunner:
         self._log_file = self.case_dir / f"log.{solver_name}"
 
         self._process = subprocess.Popen(
-            ["bash", "-c", full_cmd],
+            [self._shell, "-c", full_cmd],
             cwd=str(self.case_dir),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -253,17 +247,17 @@ class SimulationRunner:
             )
 
     def _run_solver_parallel(self, solver_name: str, n_procs: int):
-        """Run solver in parallel mode with mpirun."""
+        """Run solver in parallel mode with MPI."""
         env_prefix = f"{self.openfoam_env} && " if self.openfoam_env else ""
         full_cmd = (
-            f"{env_prefix}mpirun -np {n_procs} {solver_name} "
+            f"{env_prefix}{self._mpi_cmd} -np {n_procs} {solver_name} "
             f"-case {self.case_dir} -parallel"
         )
 
         self._log_file = self.case_dir / f"log.{solver_name}"
 
         self._process = subprocess.Popen(
-            ["bash", "-c", full_cmd],
+            [self._shell, "-c", full_cmd],
             cwd=str(self.case_dir),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -365,7 +359,6 @@ class SimulationRunner:
         owner_file = self.case_dir / "constant" / "polyMesh" / "owner"
         if owner_file.exists():
             content = owner_file.read_text()
-            # The number after "note" or in the header tells us cell count
             match = re.search(r"nCells:\s*(\d+)", content)
             if match:
                 return int(match.group(1))
@@ -416,7 +409,6 @@ class SimulationRunner:
 
         with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for root, dirs, files in os.walk(self.case_dir):
-                # Skip polyMesh internals for size
                 root_path = Path(root)
                 for f in files:
                     file_path = root_path / f

@@ -16,7 +16,8 @@ router = APIRouter()
 # In-memory model store (production would use a database)
 _models: dict[str, dict] = {}
 
-UPLOAD_DIR = Path("/tmp/pyopenfoam/uploads")
+import tempfile
+UPLOAD_DIR = Path(tempfile.gettempdir()) / "pyopenfoam" / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 

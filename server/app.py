@@ -56,23 +56,24 @@ async def root():
 @app.get("/api/health")
 async def health_check():
     """Health check endpoint."""
-    import shutil as sh
+    from pyopenfoam.platform import get_platform_info, Platform
+    from pyopenfoam.gpu import GPUConfig
 
-    openfoam_available = sh.which("simpleFoam") is not None or sh.which("blockMesh") is not None
+    info = get_platform_info()
+    openfoam_available = info.openfoam_install.value != "not_found"
 
-    gpu_available = False
-    if sh.which("nvidia-smi"):
-        import subprocess
-        try:
-            result = subprocess.run(["nvidia-smi"], capture_output=True, timeout=5)
-            gpu_available = result.returncode == 0
-        except Exception:
-            pass
+    gpu_config = GPUConfig.auto_detect()
 
     return {
         "status": "ok",
+        "platform": info.platform.value,
+        "architecture": info.architecture.value,
+        "is_apple_silicon": info.is_apple_silicon,
         "openfoam_available": openfoam_available,
-        "gpu_available": gpu_available,
+        "openfoam_install": info.openfoam_install.value,
+        "openfoam_version": info.openfoam_version,
+        "acceleration_available": gpu_config.enabled,
+        "acceleration_backend": gpu_config.backend.value,
     }
 
 

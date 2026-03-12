@@ -54,8 +54,8 @@ def main():
     run_parser.add_argument("--layers", type=int, default=3, help="Boundary layer count")
     run_parser.add_argument("--gpu", action="store_true", help="Enable GPU acceleration")
     run_parser.add_argument("--gpu-backend", default="amgx",
-                           choices=["amgx", "petsc_cuda", "petsc_hip", "ginkgo"],
-                           help="GPU backend")
+                           choices=["amgx", "petsc_cuda", "petsc_hip", "ginkgo", "accelerate"],
+                           help="GPU/acceleration backend")
     run_parser.add_argument("--procs", type=int, default=1, help="Number of processors")
     run_parser.add_argument("--mesh-only", action="store_true", help="Only generate mesh")
     run_parser.add_argument("--build-only", action="store_true", help="Only build case (no execution)")
@@ -439,49 +439,75 @@ def cmd_info(args):
 
 
 def cmd_gpu_check(args):
-    """Check GPU availability."""
+    """Check GPU/acceleration availability."""
     import shutil
     import subprocess
+    from pyopenfoam.platform import get_platform_info, Platform
 
-    print("GPU Acceleration Check")
+    info = get_platform_info()
+
+    print("Acceleration Check")
     print("=" * 40)
+    print(f"Platform: {info.platform.value}")
+    print(f"Architecture: {info.architecture.value}")
+    if info.chip_name:
+        print(f"Chip: {info.chip_name}")
+    print(f"CPU Cores: {info.cpu_cores}")
+    if info.memory_gb:
+        print(f"Memory: {info.memory_gb:.1f} GB")
 
-    # NVIDIA
-    if shutil.which("nvidia-smi"):
-        try:
-            result = subprocess.run(
-                ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
-                capture_output=True, text=True, timeout=10,
-            )
-            if result.returncode == 0:
-                print(f"NVIDIA GPU: {result.stdout.strip()}")
-            else:
-                print("NVIDIA GPU: driver issue")
-        except Exception:
-            print("NVIDIA GPU: detection failed")
-    else:
-        print("NVIDIA GPU: not found (nvidia-smi not available)")
+    print()
 
-    # AMD
-    if shutil.which("rocm-smi"):
-        print("AMD GPU: ROCm detected")
+    # macOS / Apple Silicon
+    if info.platform == Platform.MACOS:
+        if info.is_apple_silicon:
+            print("Apple Silicon: yes")
+            print("Accelerate Framework: available (CPU-optimized BLAS/LAPACK/sparse)")
+            from pyopenfoam.platform import get_recommended_processors
+            print(f"Recommended threads: {get_recommended_processors()}")
+        else:
+            print("Apple Silicon: no (Intel Mac)")
+            print("Accelerate Framework: available")
     else:
-        print("AMD GPU: not found")
+        # NVIDIA
+        if shutil.which("nvidia-smi"):
+            try:
+                result = subprocess.run(
+                    ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
+                    capture_output=True, text=True, timeout=10,
+                )
+                if result.returncode == 0:
+                    print(f"NVIDIA GPU: {result.stdout.strip()}")
+                else:
+                    print("NVIDIA GPU: driver issue")
+            except Exception:
+                print("NVIDIA GPU: detection failed")
+        else:
+            print("NVIDIA GPU: not found")
+
+        # AMD
+        if shutil.which("rocm-smi"):
+            print("AMD GPU: ROCm detected")
+        else:
+            print("AMD GPU: not found")
 
     # OpenFOAM
     print()
-    if shutil.which("simpleFoam") or shutil.which("blockMesh"):
-        print("OpenFOAM: available")
-    else:
-        print("OpenFOAM: not found in PATH")
+    print(f"OpenFOAM: {info.openfoam_install.value}")
+    if info.openfoam_version:
+        print(f"OpenFOAM version: {info.openfoam_version}")
+    if info.openfoam_env_cmd:
+        print(f"Environment: {info.openfoam_env_cmd}")
+    print(f"MPI: {'available' if info.has_mpi else 'not found'}")
 
-    # GPU libraries
-    from pyopenfoam.gpu import _check_library
-    print()
-    print("GPU Libraries:")
-    for lib in ["libamgx4Foam.so", "libpetsc4Foam.so", "libOGL.so", "libFOAM2CSR.so"]:
-        status = "found" if _check_library(lib) else "not found"
-        print(f"  {lib}: {status}")
+    # GPU libraries (only on Linux)
+    if info.platform != Platform.MACOS:
+        from pyopenfoam.gpu import _check_library
+        print()
+        print("GPU Libraries:")
+        for lib in ["libamgx4Foam", "libpetsc4Foam", "libOGL", "libFOAM2CSR"]:
+            status = "found" if _check_library(lib) else "not found"
+            print(f"  {lib}: {status}")
 
     # Auto-detect recommendation
     print()
@@ -490,7 +516,13 @@ def cmd_gpu_check(args):
     if config.enabled:
         print(f"Recommendation: Use {config.backend.value} backend")
     else:
-        print("Recommendation: CPU-only execution (no GPU backends detected)")
+        print("Recommendation: CPU-only execution (no acceleration backends detected)")
+
+    # Installation instructions if OpenFOAM not found
+    if info.openfoam_install.value == "not_found":
+        print()
+        from pyopenfoam.platform import get_install_instructions
+        print(get_install_instructions())
 
 
 if __name__ == "__main__":

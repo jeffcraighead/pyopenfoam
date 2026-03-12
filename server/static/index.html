@@ -10,7 +10,7 @@
     <header>
         <div class="header-content">
             <h1>PyOpenFOAM</h1>
-            <span class="subtitle">GPU-Accelerated CFD Simulation Platform</span>
+            <span class="subtitle">Cross-Platform CFD Simulation Platform</span>
             <div id="status-indicator" class="status-dot status-checking" title="Checking system..."></div>
         </div>
     </header>
@@ -118,16 +118,21 @@
                     </div>
 
                     <div class="config-section">
-                        <h3>GPU Acceleration</h3>
+                        <h3>Acceleration</h3>
                         <label class="checkbox-label">
-                            <input type="checkbox" id="gpu-enabled"> Enable GPU Acceleration
+                            <input type="checkbox" id="gpu-enabled"> Enable Acceleration
                         </label>
                         <select id="gpu-backend" disabled>
+                            <option value="none">None (CPU only)</option>
+                            <option value="accelerate">Apple Accelerate (macOS)</option>
                             <option value="amgx">NVIDIA AmgX</option>
                             <option value="petsc_cuda">PETSc (CUDA)</option>
                             <option value="petsc_hip">PETSc (HIP/AMD)</option>
                             <option value="ginkgo">Ginkgo</option>
                         </select>
+                        <div id="accel-info" style="display:none; font-size:0.8rem; color:var(--text-light); margin-top:4px">
+                            Apple Accelerate uses CPU-optimized BLAS/LAPACK via vecLib
+                        </div>
                     </div>
 
                     <button id="create-case-btn" class="btn btn-primary">Create Case</button>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ class GPUBackend(str, Enum):
     PETSC_CUDA = "petsc_cuda"  # PETSc with CUDA backend
     PETSC_HIP = "petsc_hip"    # PETSc with HIP backend (AMD)
     GINKGO = "ginkgo"          # Ginkgo via OGL
+    ACCELERATE = "accelerate"  # Apple Accelerate framework (CPU-optimized)
 
 
 @dataclass
@@ -26,6 +28,9 @@ class GPUConfig:
 
     Controls which GPU backend to use and how to configure the GPU-accelerated
     linear solvers for the pressure equation (the main bottleneck).
+
+    On macOS Apple Silicon, the ACCELERATE backend uses the Apple Accelerate
+    framework (vecLib) for optimized CPU BLAS/LAPACK/sparse operations.
     """
 
     enabled: bool = False
@@ -48,13 +53,31 @@ class GPUConfig:
     ginkgo_solver: str = "cg"
     ginkgo_preconditioner: str = "jacobi"
 
+    # Apple Accelerate settings
+    accelerate_threads: Optional[int] = None  # None = auto-detect
+
     # Cache AmgX setup across solves (significant speedup)
     amgx_cache_enabled: bool = True
 
     @classmethod
     def auto_detect(cls) -> "GPUConfig":
         """Detect available GPU backends and return optimal config."""
+        from pyopenfoam.platform import get_platform_info, Platform
+
         config = cls()
+        info = get_platform_info()
+
+        # macOS: Use Accelerate framework (CPU-optimized BLAS/sparse)
+        if info.platform == Platform.MACOS:
+            config.enabled = True
+            config.backend = GPUBackend.ACCELERATE
+            if info.is_apple_silicon:
+                # Use performance cores only
+                from pyopenfoam.platform import get_recommended_processors
+                config.accelerate_threads = get_recommended_processors()
+            else:
+                config.accelerate_threads = max(1, (os.cpu_count() or 1) - 1)
+            return config
 
         # Check for NVIDIA GPU
         if shutil.which("nvidia-smi"):
@@ -66,9 +89,9 @@ class GPUConfig:
                 if result.returncode == 0 and result.stdout.strip():
                     config.enabled = True
                     # Prefer AmgX for NVIDIA GPUs
-                    if _check_library("libamgx4Foam.so"):
+                    if _check_library("libamgx4Foam"):
                         config.backend = GPUBackend.AMGX
-                    elif _check_library("libpetsc4Foam.so"):
+                    elif _check_library("libpetsc4Foam"):
                         config.backend = GPUBackend.PETSC_CUDA
                     else:
                         config.enabled = False
@@ -94,12 +117,20 @@ class GPUConfig:
         """Return shared library names to load in fvSolution."""
         if not self.enabled:
             return []
+        if self.backend == GPUBackend.ACCELERATE:
+            return []  # No OpenFOAM lib overrides needed; uses system vecLib
         if self.backend == GPUBackend.AMGX:
-            return ["libamgx4Foam.so", "libFOAM2CSR.so"]
+            from pyopenfoam.platform import get_platform_info
+            suffix = get_platform_info().lib_suffix
+            return [f"libamgx4Foam{suffix}", f"libFOAM2CSR{suffix}"]
         if self.backend in (GPUBackend.PETSC_CUDA, GPUBackend.PETSC_HIP):
-            return ["libpetsc4Foam.so"]
+            from pyopenfoam.platform import get_platform_info
+            suffix = get_platform_info().lib_suffix
+            return [f"libpetsc4Foam{suffix}"]
         if self.backend == GPUBackend.GINKGO:
-            return ["libOGL.so"]
+            from pyopenfoam.platform import get_platform_info
+            suffix = get_platform_info().lib_suffix
+            return [f"libOGL{suffix}"]
         return []
 
     def get_pressure_solver_block(self) -> str:
@@ -107,6 +138,9 @@ class GPUConfig:
         if not self.enabled:
             return _default_pressure_solver()
 
+        if self.backend == GPUBackend.ACCELERATE:
+            # Use standard GAMG solver; Accelerate optimizes underlying BLAS
+            return _default_pressure_solver()
         if self.backend == GPUBackend.AMGX:
             return self._amgx_pressure_solver()
         if self.backend in (GPUBackend.PETSC_CUDA, GPUBackend.PETSC_HIP):
@@ -201,10 +235,23 @@ class GPUConfig:
 }}"""
 
     def generate_env_setup(self) -> str:
-        """Generate environment setup commands for GPU backends."""
-        lines = ["#!/bin/bash", "# GPU acceleration environment setup", ""]
+        """Generate environment setup commands for the acceleration backend."""
+        from pyopenfoam.platform import get_platform_info
 
-        if self.backend == GPUBackend.AMGX:
+        info = get_platform_info()
+        shell_comment = "#!" + f"/bin/{info.shell}"
+        lines = [shell_comment, "# Acceleration environment setup", ""]
+
+        if self.backend == GPUBackend.ACCELERATE:
+            threads = self.accelerate_threads or max(1, (os.cpu_count() or 1) - 1)
+            lines.extend([
+                "# Apple Accelerate framework (vecLib) CPU optimization",
+                f"export VECLIB_MAXIMUM_THREADS={threads}",
+                f"export OMP_NUM_THREADS={threads}",
+                "# Accelerate provides optimized BLAS/LAPACK/sparse solvers",
+                "# No additional library installation is needed on macOS",
+            ])
+        elif self.backend == GPUBackend.AMGX:
             lines.extend([
                 "# AmgX requires CUDA and the amgx4Foam library",
                 "export CUDA_VISIBLE_DEVICES=" + str(self.device_id),
@@ -236,17 +283,30 @@ class GPUConfig:
 
 
 def _check_library(name: str) -> bool:
-    """Check if an OpenFOAM shared library is available."""
-    foam_lib = Path.home() / "OpenFOAM" / "platforms"
-    # Check common library paths
-    for path in [
-        foam_lib,
-        Path("/usr/lib/openfoam"),
-        Path("/opt/openfoam12/lib"),
-        Path("/opt/openfoam/lib"),
-    ]:
-        if path.exists():
-            results = list(path.rglob(name))
+    """Check if an OpenFOAM shared library is available.
+
+    Searches platform-appropriate paths and checks for both .so and .dylib.
+    The name argument can omit the suffix (e.g. 'libamgx4Foam').
+    """
+    from pyopenfoam.platform import get_openfoam_library_paths, get_platform_info
+
+    suffixes = [get_platform_info().lib_suffix]
+    # Also check the other suffix as a fallback
+    if suffixes[0] == ".so":
+        suffixes.append(".dylib")
+    else:
+        suffixes.append(".so")
+
+    # If name already has a suffix, search as-is plus alternate
+    base_name = name
+    for suf in (".so", ".dylib"):
+        if name.endswith(suf):
+            base_name = name[: -len(suf)]
+            break
+
+    for path in get_openfoam_library_paths():
+        for suffix in suffixes:
+            results = list(path.rglob(f"{base_name}{suffix}"))
             if results:
                 return True
     return False

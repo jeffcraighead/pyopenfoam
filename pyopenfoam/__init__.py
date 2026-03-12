@@ -1,4 +1,4 @@
-"""PyOpenFOAM - OpenFOAM simulation tools with GPU acceleration and design optimization."""
+"""PyOpenFOAM - Cross-platform OpenFOAM simulation tools with acceleration and design optimization."""
 
 __version__ = "0.1.0"
 
@@ -11,6 +11,7 @@ from pyopenfoam.gpu import GPUConfig, GPUBackend
 from pyopenfoam.runner import SimulationRunner
 from pyopenfoam.postprocess import ResultsProcessor
 from pyopenfoam.optimization import DesignOptimizer, ParameterSpace
+from pyopenfoam.platform import PlatformInfo, get_platform_info
 
 __all__ = [
     "CaseBuilder",
@@ -27,4 +28,6 @@ __all__ = [
     "ResultsProcessor",
     "DesignOptimizer",
     "ParameterSpace",
+    "PlatformInfo",
+    "get_platform_info",
 ]

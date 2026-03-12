@@ -18,7 +18,8 @@ from pyopenfoam.stl_utils import STLModel
 
 router = APIRouter()
 
-CASES_DIR = Path("/tmp/pyopenfoam/cases")
+import tempfile
+CASES_DIR = Path(tempfile.gettempdir()) / "pyopenfoam" / "cases"
 CASES_DIR.mkdir(parents=True, exist_ok=True)
 
 # In-memory case store

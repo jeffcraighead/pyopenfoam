@@ -48,14 +48,26 @@ async function checkHealth() {
         const dot = document.getElementById('status-indicator');
         if (data.openfoam_available) {
             dot.className = 'status-dot status-ok';
-            dot.title = `OpenFOAM: Ready | GPU: ${data.gpu_available ? 'Available' : 'Not found'}`;
+            const accelLabel = data.acceleration_available
+                ? `Accel: ${data.acceleration_backend}` : 'Accel: None';
+            dot.title = `OpenFOAM: ${data.openfoam_install} | ${accelLabel} | ${data.platform}/${data.architecture}`;
         } else {
             dot.className = 'status-dot status-error';
             dot.title = 'OpenFOAM not found';
         }
-        // Enable GPU checkbox if GPU available
-        if (data.gpu_available) {
-            document.getElementById('gpu-enabled').disabled = false;
+        // Auto-enable and select acceleration if available
+        if (data.acceleration_available) {
+            const gpuCheckbox = document.getElementById('gpu-enabled');
+            const gpuBackend = document.getElementById('gpu-backend');
+            gpuCheckbox.disabled = false;
+            gpuCheckbox.checked = true;
+            gpuBackend.disabled = false;
+            gpuBackend.value = data.acceleration_backend;
+            // Show info text for Accelerate
+            const accelInfo = document.getElementById('accel-info');
+            if (accelInfo && data.acceleration_backend === 'accelerate') {
+                accelInfo.style.display = 'block';
+            }
         }
     } catch (e) {
         document.getElementById('status-indicator').className = 'status-dot status-error';
